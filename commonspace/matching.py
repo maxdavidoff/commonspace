@@ -46,6 +46,7 @@ def save_prefs(conn, user_id, data):
         "ON CONFLICT(user_id) DO UPDATE SET amenities=excluded.amenities, work_mode=excluded.work_mode,"
         " max_km=excluded.max_km, hours=excluded.hours, source=excluded.source, updated_at=excluded.updated_at",
         (user_id, db.join(amenities), mode, max_km, db.join(hours), source, clock.fmt(clock.now())))
+    db.log_event(conn, "preferences_saved", "preferences", user_id, detail=f"{source}: {mode}; {db.join(amenities) or 'no must-haves'}")
     return get_prefs(conn, user_id)
 
 
@@ -87,6 +88,7 @@ def funnel_event(conn, user_id, data):
         raise ApiError(f"entry must be one of {', '.join(FUNNEL_ENTRIES)}")
     conn.execute("INSERT INTO funnel_events(user_id, ts, step, action, entry) VALUES (?,?,?,?,?)",
                  (user_id, clock.fmt(clock.now()), step, action, entry))
+    db.log_event(conn, "funnel_step", "funnel_events", user_id, detail=f"{step}: {action}")
     return {"ok": True}
 
 
@@ -215,6 +217,8 @@ def search(conn, q, log=True):
             " amenities, work_mode, result_count) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (qq["user_id"], clock.fmt(clock.now()), qq["neighborhood"], qq["lat"], qq["lon"],
              clock.fmt(qq["start"]), qq["duration"], db.join(must), qq["work_mode"], len(results)))
+        db.log_event(conn, "search" if results else "search_zero", "searches", qq["user_id"],
+                     detail=f"{qq['neighborhood']}; {db.join(must) or 'any desk'}; {len(results)} results")
     return {"start": clock.fmt(qq["start"]), "end": clock.fmt(qq["end"]),
             "work_mode": qq["work_mode"], "count": len(results), "results": results}
 

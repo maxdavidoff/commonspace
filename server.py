@@ -11,12 +11,12 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from commonspace import bookings, clock, config, db, insights, matching, puck, seed, spaces
+from commonspace import bookings, clock, config, db, insights, matching, puck, seed, simulate, spaces
 from commonspace.errors import ApiError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
-PAGES = {"/app": "app.html", "/provider": "provider.html", "/pucks": "pucks.html",
+PAGES = {"/sim": "sim.html", "/app": "app.html", "/provider": "provider.html", "/pucks": "pucks.html",
          "/floor": "floor.html", "/room": "room.html", "/t": "t.html"}
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "application/javascript"}
 
@@ -62,6 +62,9 @@ class App:
             ("POST", r"/api/device/pucks/(\d+)/gesture", lambda m, b: puck.gesture(c, int(m[1]), b)),
             ("GET", r"/api/device/pucks/(\d+)/events", lambda m, b: puck.events(c, int(m[1]))),
             ("POST", r"/api/dev/advance", lambda m, b: self.advance(b)),
+            ("POST", r"/api/sim/reset", lambda m, b: simulate.reset(c, b)),
+            ("POST", r"/api/sim/step", lambda m, b: simulate.step(c, b)),
+            ("GET", r"/api/sim/state", lambda m, b: simulate.state(c, int((b or {}).get("since", 0)))),
         ]
         self.routes = [(meth, re.compile(pat + r"/?$"), fn) for meth, pat, fn in self.routes]
 

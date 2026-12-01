@@ -399,14 +399,15 @@ def add_search(conn, amenities, result_count, days_ago=1, hood=("Bloomfield", 40
 
 class InsightTests(Base):
     def fill(self):
-        for _ in range(2):
-            add_search(self.conn, ["phone_booth"], 0)
-        for _ in range(2):
-            add_search(self.conn, ["phone_booth"], 1)
-        for _ in range(2):
-            add_search(self.conn, ["quiet"], 2)
-        for _ in range(2):
-            add_search(self.conn, [], 3)
+        # each search from a different person, so cells are counted by people (R-PRIV-01)
+        for u in (2, 3):
+            add_search(self.conn, ["phone_booth"], 0, user=u)
+        for u in (4, 5):
+            add_search(self.conn, ["phone_booth"], 1, user=u)
+        for u in (6, 7):
+            add_search(self.conn, ["quiet"], 2, user=u)
+        for u in (8, 9):
+            add_search(self.conn, [], 3, user=u)
 
     def test_R_INSIGHT_02_gap_is_demand_minus_supply(self):
         self.fill()
@@ -429,6 +430,7 @@ class InsightTests(Base):
 
     def test_recommendations_sorted_and_skip_supplied(self):
         self.fill()
+        add_search(self.conn, ["phone_booth"], 1, user=10)   # fifth person: clears the privacy floor
         add_search(self.conn, ["printer"], 0)
         recs = insights.space_insights(self.conn, 1)["recommendations"]
         names = [r["feature"] for r in recs]
@@ -437,8 +439,31 @@ class InsightTests(Base):
         ests = [r["est_bookings_per_week"] for r in recs]
         self.assertEqual(ests, sorted(ests, reverse=True))
 
+    def test_R_PRIV_01_cells_under_five_people_are_suppressed(self):
+        self.fill()                                           # 4 people want phone booths
+        ins = insights.space_insights(self.conn, 1)
+        rows = {r["amenity"]: r for r in ins["demand_vs_supply"]}
+        self.assertEqual(rows["phone_booth"]["people"], 4)
+        self.assertTrue(rows["phone_booth"]["suppressed"])
+        self.assertEqual(ins["recommendations"], [])
+
+    def test_R_PRIV_01_floor_lifts_at_five_people(self):
+        self.fill()
+        add_search(self.conn, ["phone_booth"], 0, user=10)
+        rows = {r["amenity"]: r for r in insights.space_insights(self.conn, 1)["demand_vs_supply"]}
+        self.assertEqual(rows["phone_booth"]["people"], config.PRIVACY_MIN_PEOPLE)
+        self.assertFalse(rows["phone_booth"]["suppressed"])
+
+    def test_R_PRIV_01_same_person_searching_twice_counts_once(self):
+        for _ in range(6):
+            add_search(self.conn, ["phone_booth"], 0, user=2)
+        rows = {r["amenity"]: r for r in insights.space_insights(self.conn, 1)["demand_vs_supply"]}
+        self.assertEqual((rows["phone_booth"]["searches"], rows["phone_booth"]["people"]), (6, 1))
+        self.assertTrue(rows["phone_booth"]["suppressed"])
+
     def test_rental_closes_gap_and_duplicate_rejected(self):
         self.fill()
+        add_search(self.conn, ["phone_booth"], 0, user=10)
         insights.start_rental(self.conn, 1, {"feature_id": 1})
         ins = insights.space_insights(self.conn, 1)
         self.assertNotIn("Phone booth pod", [r["feature"] for r in ins["recommendations"]])

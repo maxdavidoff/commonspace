@@ -15,6 +15,7 @@ WEB = os.path.join(HERE, "web")
 OUT = os.path.join(HERE, "docs")
 
 PAGES = [
+    ("sim.html", "Live data simulation", "Start from empty and watch synthetic users, each based on an interviewee, fill every data store live until each space's demand figures clear the 5-person privacy floor and a recommendation appears."),
     ("app.html", "Worker app", "Pre-book flow: find a space, rules, pick a table, phone, confirm, arrive, check in, locker, session, away, wrap up."),
     ("t.html?desk=4", "Walk-in (table mat QR)", "No app, no booking: scan the mat, see free-until, hold with a phone number, SMS when a booking is coming."),
     ("floor.html?space=2", "Floor overview display", "Entrance and elevator screen: open desks, booked soon, scan to hold."),

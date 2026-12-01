@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS rentals(                -- E-RENTAL
 CREATE TABLE IF NOT EXISTS funnel_events(         -- preference intake funnel steps
     id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), ts TEXT NOT NULL,
     step TEXT NOT NULL, action TEXT NOT NULL, entry TEXT);
+CREATE TABLE IF NOT EXISTS events(                 -- E-EVENT unified append-only event log (B1)
+    id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL, store TEXT NOT NULL,
+    user_id INTEGER, space_id INTEGER, detail TEXT);
+CREATE INDEX IF NOT EXISTS ix_events_ts ON events(ts);
+CREATE TABLE IF NOT EXISTS sim_agents(             -- synthetic users driven by simulate.py
+    user_id INTEGER PRIMARY KEY, persona TEXT NOT NULL, stage TEXT NOT NULL,
+    booking_id INTEGER, next_at TEXT NOT NULL, been_away INTEGER NOT NULL DEFAULT 0,
+    home TEXT, phone TEXT);
 CREATE TABLE IF NOT EXISTS device_events(          -- E-DEVICE-EVENT
     id INTEGER PRIMARY KEY, puck_id INTEGER NOT NULL, ts TEXT NOT NULL,
     kind TEXT NOT NULL, user_id INTEGER, detail TEXT);
@@ -78,6 +86,20 @@ def connect(path=":memory:"):
 
 def is_empty(conn):
     return conn.execute("SELECT COUNT(*) FROM spaces").fetchone()[0] == 0
+
+
+# ---------- unified event log (B1, E-EVENT) ----------
+
+def log_event(conn, kind, store, user_id=None, space_id=None, detail=None):
+    """Append one row to the unified event log. `store` names the table the action wrote to,
+    so the simulation view can show which data store each action fills."""
+    conn.execute("INSERT INTO events(ts, kind, store, user_id, space_id, detail) VALUES (?,?,?,?,?,?)",
+                 (clock.fmt(clock.now()), kind, store, user_id, space_id, detail))
+
+
+def space_of_desk(conn, desk_id):
+    row = conn.execute("SELECT space_id FROM desks WHERE id=?", (desk_id,)).fetchone()
+    return row["space_id"] if row else None
 
 
 # ---------- value helpers ----------

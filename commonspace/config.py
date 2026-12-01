@@ -24,6 +24,9 @@ INSIGHT_WINDOW_DAYS = 28      # R-INSIGHT-01
 CAPTURE_RATE = 0.25           # R-INSIGHT-03 assumption
 ZERO_RESULT_CONVERSION = 0.5  # R-INSIGHT-03 assumption
 
+# Privacy floor (B3)
+PRIVACY_MIN_PEOPLE = 5        # R-PRIV-01 no space-facing figure is drawn from fewer than this many people
+
 # Pucks
 LOW_BATTERY = 15              # percent; heartbeat response flags low_battery below this
 

@@ -54,6 +54,7 @@ def create(conn, data):
         "INSERT INTO bookings(user_id, desk_id, start_at, end_at, state, created_at) "
         "VALUES (?,?,?,?, 'reserved', ?)",
         (user["id"], desk["id"], clock.fmt(start), clock.fmt(end), clock.fmt(now)))
+    db.log_event(conn, "booked", "bookings", user["id"], sp["id"], f"{desk['label']}, {duration:g} h")
     return serialize(conn, _row(conn, cur.lastrowid))
 
 
@@ -104,12 +105,17 @@ def act(conn, booking_id, action, data):
                      (clock.fmt(new_end), b["id"]))
     elif action == "end":
         _close(conn, b["id"], "ended", "user")
+        return serialize(conn, _row(conn, b["id"]))
+    db.log_event(conn, action, "bookings", b["user_id"], db.space_of_desk(conn, b["desk_id"]))
     return serialize(conn, _row(conn, b["id"]))
 
 
 def _close(conn, booking_id, state, reason):
     conn.execute("UPDATE bookings SET state=?, end_reason=?, ended_at=?, away_since=NULL "
                  "WHERE id=?", (state, reason, clock.fmt(clock.now()), booking_id))
+    b = conn.execute("SELECT user_id, desk_id FROM bookings WHERE id=?", (booking_id,)).fetchone()
+    db.log_event(conn, reason if state == "released" else "ended", "bookings", b["user_id"],
+                 db.space_of_desk(conn, b["desk_id"]), f"{state}: {reason}")
 
 
 def tick(conn):

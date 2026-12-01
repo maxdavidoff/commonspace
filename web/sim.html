@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommonSpace · Live data simulation</title>
+<link rel="stylesheet" href="common.css"><link rel="icon" href="data:,">
+<style>
+  main.sim { padding: 18px 20px 28px; display: grid; gap: 14px; max-width: 1480px; margin: 0 auto; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .controls .group { display: flex; align-items: center; gap: 8px; }
+  .controls input[type=range] { width: 140px; padding: 0; }
+  .clock { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+  .clock b { font-size: 22px; font-weight: 600; display: block; line-height: 1.1; }
+  .grid3 { display: grid; grid-template-columns: 290px minmax(520px, 1fr) 400px; gap: 14px; align-items: start; }
+  .grid2 { display: grid; grid-template-columns: minmax(520px, 1fr) 460px; gap: 14px; }
+  @media (max-width: 1250px) { .grid3, .grid2 { grid-template-columns: 1fr; } }
+  .dots { display: flex; flex-wrap: wrap; gap: 4px; min-height: 40px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; transition: transform .3s, opacity .3s; }
+  .dot.new { opacity: .35; } .dot.idle { opacity: .55; transform: scale(.8); }
+  .dot.booked { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--reserved); }
+  .dot.at_desk { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--occupied); }
+  .dot.away { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--away); }
+  .persona { display: grid; grid-template-columns: 12px 1fr auto; gap: 2px 8px; align-items: start; padding: 7px 0; }
+  .persona i { width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; }
+  .persona .src { grid-column: 2 / 4; }
+  .stagekey { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+  .stagekey span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: var(--c); vertical-align: middle; }
+  svg.flow { width: 100%; height: auto; display: block; }
+  .space { padding: 10px 0; }
+  .cells { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 6px 0 4px; }
+  .cell { position: relative; height: 34px; border-radius: 6px; border: 1px solid var(--line); overflow: hidden; background: repeating-linear-gradient(135deg, #f3f3f1 0 4px, #fff 4px 8px); }
+  .cell .fill { position: absolute; left: 0; right: 0; bottom: 0; background: #cfcfd8; transition: height .4s; }
+  .cell.ok .fill { background: var(--c); }
+  .cell .lab { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 600; color: var(--ink); text-align: center; line-height: 1.05; }
+  .cell.ok .lab { color: #fff; }
+  .rec { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; min-height: 28px; }
+  .rec .btn { padding: 4px 10px; font-size: 12px; }
+  .feed { font-size: 12px; max-height: 300px; overflow: hidden; }
+  .feed div { display: grid; grid-template-columns: 58px 10px 1fr; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); animation: fadein .4s; }
+  .feed i { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  canvas#chart { width: 100%; height: 250px; display: block; }
+  .viol { color: var(--occupied); font-weight: 600; }
+  .ok-badge { color: var(--free); font-weight: 600; }
+</style>
+</head>
+<body>
+<main class="sim">
+  <div class="row between wrap">
+    <div>
+      <h1>Live data simulation</h1>
+      <p class="muted small" style="margin:4px 0 0;max-width:820px">Synthetic users, each based on someone we interviewed, use the real backend: they set preferences, search, book, tap coasters, step away and walk in. Watch each data store fill, and watch each space's demand figures stay hidden until at least 5 different people are behind them (privacy floor), then turn into an add-on recommendation.</p>
+    </div>
+  </div>
+
+  <div class="card controls">
+    <div class="group">
+      <button class="btn sm" id="reset-empty">Start from empty</button>
+      <button class="btn sm secondary" id="reset-seeded">Start on 6 weeks of history</button>
+    </div>
+    <div class="group"><span class="tiny">Synthetic users</span><input type="range" id="pop" min="10" max="200" step="10" value="80"><b id="popv">80</b></div>
+    <div class="group"><span class="tiny">Each tick</span>
+      <div class="seg" id="speed" style="width:220px"><button data-m="5">5 min</button><button data-m="15" class="on">15 min</button><button data-m="60">1 hour</button></div>
+    </div>
+    <div class="group"><button class="btn sm" id="play">Pause</button><button class="btn sm ghost" id="stepbtn">Step</button></div>
+    <div class="clock"><span class="tiny">Sim time</span><b id="clock">–</b><span class="small muted" id="day"></span></div>
+  </div>
+
+  <div class="grid3">
+    <div class="card col">
+      <div class="row between"><h2>Synthetic users</h2><span class="pill" id="agentcount">0</span></div>
+      <div class="stagekey" id="stagekey"></div>
+      <div class="dots" id="dots"></div>
+      <div class="tiny" style="margin-top:6px">Personas and the research behind them</div>
+      <div class="list" id="personas"></div>
+    </div>
+
+    <div class="card col">
+      <div class="row between"><h2>Where the data goes</h2><span class="small muted" id="evtotal"></span></div>
+      <svg class="flow" id="flow" viewBox="0 0 680 500" role="img" aria-label="Actions flowing from people into data stores and on to the insights engine"></svg>
+      <div class="row between small"><span class="muted">Rule checks over the bookings store (double bookings, open-booking limit, no-show release)</span><span id="viol" class="ok-badge">0 violations</span></div>
+    </div>
+
+    <div class="card col">
+      <div class="row between"><h2>What each space can see</h2><span class="small muted" id="kmin"></span></div>
+      <p class="small muted" style="margin:0">One square per amenity. It fills as more different people search for that amenity nearby (2 km, 28 days). Striped means fewer than 5 people: the space sees nothing. Coloured means the figure is shown: orange where demand outruns supply, green where the space already covers it.</p>
+      <div class="list" id="spaces"></div>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card col">
+      <div class="row between"><h2>Store growth over sim time</h2><span class="small muted">rows written</span></div>
+      <canvas id="chart"></canvas>
+    </div>
+    <div class="card col">
+      <div class="row between"><h2>Unified event log, live</h2><span class="small muted">newest first</span></div>
+      <div class="feed" id="feed"></div>
+    </div>
+  </div>
+</main>
+<script src="api.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const STORE_COLORS = { preferences: "#7c4dff", funnel_events: "#a78bfa", searches: "#2f5bd6",
+  bookings: "#2f9e5b", device_events: "#d6453d", rentals: "#0f9d8a" };
+const ZERO = "#e0a019";
+const STAGE_INFO = [["new", "setting up", "#c4c2ba"], ["idle", "between visits", "#9a9891"],
+  ["booked", "booked", "var(--reserved)"], ["at_desk", "at a desk", "var(--occupied)"], ["away", "stepped away", "var(--away)"]];
+const SHORT = { outlet: "Outlet", quiet: "Quiet", phone_booth: "Phone booth", whiteboard: "White-board",
+  large_table: "Large table", monitor: "Monitor", printer: "Printer", standing: "Stand desk" };
+const KIND_LABEL = { search: "searched", search_zero: "searched, nothing matched", booked: "booked",
+  checkin: "checked in", away: "stepped away", "return": "came back", ended: "finished", no_show: "no-show released",
+  away_timeout: "away too long, released", walkin_hold: "walked in, held table by phone", funnel_step: "intake step",
+  preferences_saved: "saved preferences", coaster_tap: "tapped coaster", coaster_hold: "held coaster", trial_started: "trial started" };
+
+let S = null, lastId = 0, playing = true, minutes = 15, busy = false, history = [], personas = {};
+
+// ---------- flow diagram ----------
+const W = 680, H = 500, STORE_X = 250, STORE_W = 190, INS_X = 520;
+let storeY = {};
+function buildFlow(stores) {
+  const svg = $("flow"); svg.innerHTML = "";
+  const ns = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  mk("rect", { x: 10, y: 40, width: 150, height: H - 80, rx: 14, fill: "#f0f0ee" });
+  mk("text", { x: 85, y: 70, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: "#141414" }, "People using");
+  mk("text", { x: 85, y: 88, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: "#141414" }, "the app and coasters");
+  mk("text", { x: 85, y: H - 60, "text-anchor": "middle", "font-size": 11, fill: "#6f6f6c" }, "worker app · table mat QR");
+  mk("text", { x: 85, y: H - 45, "text-anchor": "middle", "font-size": 11, fill: "#6f6f6c" }, "coaster taps");
+  const gap = (H - 80) / stores.length;
+  stores.forEach((s, i) => {
+    const y = 40 + i * gap + 8, h = gap - 16;
+    storeY[s.key] = y + h / 2;
+    mk("rect", { x: STORE_X, y, width: STORE_W, height: h, rx: 10, fill: "#fff", stroke: "#dcdcd8" });
+    mk("rect", { id: `fill-${s.key}`, x: STORE_X + 1, y: y + h - 1, width: STORE_W - 2, height: 0, rx: 9, fill: STORE_COLORS[s.key], "fill-opacity": .16 });
+    mk("rect", { x: STORE_X, y, width: 5, height: h, rx: 2, fill: STORE_COLORS[s.key] });
+    mk("text", { x: STORE_X + 14, y: y + 22, "font-size": 12.5, "font-weight": 600, fill: "#141414" }, s.label);
+    mk("text", { id: `cnt-${s.key}`, x: STORE_X + 14, y: y + h - 12, "font-size": 20, "font-weight": 600, fill: "#141414", "font-variant-numeric": "tabular-nums" }, "0");
+    mk("text", { id: `rate-${s.key}`, x: STORE_X + STORE_W - 10, y: y + h - 14, "text-anchor": "end", "font-size": 11, fill: "#6f6f6c" }, "");
+    s._y = y; s._h = h;
+  });
+  mk("rect", { x: INS_X, y: 120, width: 150, height: 260, rx: 14, fill: "#141414" });
+  mk("text", { x: INS_X + 75, y: 150, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: "#fff" }, "Insights engine");
+  [["demand vs supply", 178], ["per space, 2 km, 28 days", 195], ["privacy floor:", 232], ["5+ different people", 249], ["or the figure", 266], ["stays hidden", 283]].forEach(([t, y]) =>
+    mk("text", { x: INS_X + 75, y, "text-anchor": "middle", "font-size": 11, fill: "#cfcfd8" }, t));
+  mk("text", { id: "ins-ready", x: INS_X + 75, y: 330, "text-anchor": "middle", "font-size": 22, "font-weight": 600, fill: "#fff" }, "0/48");
+  mk("text", { x: INS_X + 75, y: 350, "text-anchor": "middle", "font-size": 11, fill: "#cfcfd8" }, "figures visible");
+  mk("text", { id: "ins-recs", x: INS_X + 75, y: 368, "text-anchor": "middle", "font-size": 11, fill: "#cfcfd8" }, "");
+  mk("text", { id: "ppl-n", x: 85, y: H / 2 - 4, "text-anchor": "middle", "font-size": 34, "font-weight": 600, fill: "#141414" }, "0");
+  mk("text", { x: 85, y: H / 2 + 16, "text-anchor": "middle", "font-size": 11, fill: "#6f6f6c" }, "synthetic people");
+  const lines = mk("g", { stroke: "#dcdcd8", "stroke-width": 1, fill: "none" });
+  stores.forEach(s => {
+    const y = storeY[s.key];
+    const p1 = document.createElementNS(ns, "path"); p1.setAttribute("d", `M160 ${H / 2} C 210 ${H / 2}, 205 ${y}, ${STORE_X} ${y}`); lines.append(p1);
+    if (["searches", "bookings", "rentals"].includes(s.key)) {
+      const p2 = document.createElementNS(ns, "path"); p2.setAttribute("d", `M${STORE_X + STORE_W} ${y} C ${INS_X - 30} ${y}, ${INS_X - 40} 250, ${INS_X} 250`); lines.append(p2);
+    }
+  });
+  svg.insertBefore(lines, svg.firstChild);
+  mk("g", { id: "particles" });
+}
+
+function updateFlow(st, prev) {
+  const max = Math.log10(5001);
+  for (const s of st.stores) {
+    const def = st.stores.find(x => x.key === s.key);
+    const box = buildFlow._stores?.find(x => x.key === s.key);
+    const f = $(`fill-${s.key}`), c = $(`cnt-${s.key}`), r = $(`rate-${s.key}`);
+    if (!f || !box) continue;
+    const frac = Math.min(1, Math.log10(s.count + 1) / max);
+    const h = Math.max(0, frac * (box._h - 2));
+    f.setAttribute("height", h); f.setAttribute("y", box._y + box._h - 1 - h);
+    c.textContent = s.count.toLocaleString() + (s.key === "searches" && st.zero_result_searches ? `` : "");
+    const before = prev ? prev.stores.find(x => x.key === s.key).count : s.count;
+    r.textContent = s.count > before ? `+${s.count - before} this tick` : "";
+    if (s.key === "searches") r.textContent = (r.textContent ? r.textContent + " · " : "") + `${st.zero_result_searches.toLocaleString()} unmet`;
+  }
+  const total = st.readiness.reduce((a, x) => a + x.cells.length, 0);
+  const ready = st.readiness.reduce((a, x) => a + x.cells_ready, 0);
+  $("ins-ready").textContent = `${ready}/${total}`;
+  const recs = st.readiness.filter(x => x.recommendation).length;
+  $("ins-recs").textContent = `${recs}/${st.readiness.length} spaces: add-on ready`;
+  $("ppl-n").textContent = st.agents.length;
+}
+
+// ---------- particles ----------
+const parts = [];
+function spawnParticles(events, interval) {
+  const ns = "http://www.w3.org/2000/svg";
+  const g = $("particles"); if (!g) return;
+  const sample = events.length > 28 ? events.filter((_, i) => i % Math.ceil(events.length / 28) === 0) : events;
+  const now = performance.now();
+  sample.forEach((e, i) => {
+    if (storeY[e.store] === undefined) return;
+    const color = e.kind === "search_zero" ? ZERO : STORE_COLORS[e.store];
+    const c = document.createElementNS(ns, "circle"); c.setAttribute("r", 4.5); c.setAttribute("fill", color); c.setAttribute("opacity", 0);
+    g.append(c);
+    const y0 = 110 + Math.random() * (H - 220);
+    const toIns = ["searches", "bookings", "rentals"].includes(e.store);
+    parts.push({ c, t0: now + (i / sample.length) * interval * 0.8, dur: 900, y0, y1: storeY[e.store], toIns });
+  });
+}
+function animate(t) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i], k = (t - p.t0) / p.dur;
+    if (k < 0) continue;
+    const total = p.toIns ? 2 : 1;
+    if (k >= total) { p.c.remove(); parts.splice(i, 1); continue; }
+    let x, y;
+    if (k < 1) { const e = k * k * (3 - 2 * k); x = 160 + (STORE_X + 20 - 160) * e; y = p.y0 + (p.y1 - p.y0) * e; }
+    else { const e = (k - 1) * (k - 1) * (3 - 2 * (k - 1)); x = STORE_X + STORE_W - 10 + (INS_X + 10 - (STORE_X + STORE_W - 10)) * e; y = p.y1 + (250 - p.y1) * e; }
+    p.c.setAttribute("cx", x); p.c.setAttribute("cy", y);
+    p.c.setAttribute("opacity", k < 1 && k > 0.9 && !p.toIns ? (1 - k) * 10 : k > total - 0.1 ? (total - k) * 10 : 0.9);
+  }
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
+// ---------- people ----------
+function renderPeople(st) {
+  $("agentcount").textContent = `${st.agents.length} people`;
+  $("stagekey").replaceChildren(...STAGE_INFO.map(([k, lab, c]) => el("span", { style: `--c:${c}` }, `${lab} ${st.by_stage[k] || 0}`)));
+  const dots = $("dots");
+  const have = new Map([...dots.children].map(d => [d.dataset.id, d]));
+  for (const a of st.agents) {
+    let d = have.get(String(a.user_id));
+    if (!d) { d = el("span", { class: "dot", "data-id": a.user_id, title: personas[a.persona].label, style: { background: personas[a.persona].color } }); dots.append(d); }
+    d.className = `dot ${a.stage}`;
+    have.delete(String(a.user_id));
+  }
+  have.forEach(d => d.remove());
+  if (!$("personas").children.length) {
+    const counts = {};
+    $("personas").replaceChildren(...Object.entries(personas).map(([k, p]) => el("div", { class: "persona" },
+      el("i", { style: { background: p.color } }), el("b", { class: "small" }, p.label), el("span", { class: "small muted", id: `pc-${k}` }, ""),
+      el("div", { class: "src small muted" }, el("span", { class: "note" }, p.source), " · ", p.finding))));
+  }
+  const by = {};
+  st.agents.forEach(a => by[a.persona] = (by[a.persona] || 0) + 1);
+  Object.keys(personas).forEach(k => { const n = $(`pc-${k}`); if (n) n.textContent = by[k] || 0; });
+}
+
+// ---------- spaces ----------
+function renderSpaces(st) {
+  $("kmin").textContent = `privacy floor: ${st.privacy_min_people} people`;
+  const box = $("spaces");
+  box.replaceChildren(...st.readiness.map(sp => {
+    const cells = sp.cells.map(c => {
+      const frac = Math.min(1, c.people / st.privacy_min_people);
+      const color = c.gap > 0 ? "#e07a1f" : "#2f9e5b";
+      const tip = `${SHORT[c.amenity]}: ${c.people} people, ${c.searches} searches` + (c.suppressed ? ` (hidden until ${st.privacy_min_people} people)` : `, gap ${Math.round(c.gap * 100)} pts`);
+      return el("div", { class: "cell" + (c.suppressed ? "" : " ok"), title: tip, style: `--c:${color}` },
+        el("div", { class: "fill", style: { height: `${c.suppressed ? frac * 100 : 100}%` } }),
+        el("div", { class: "lab" }, SHORT[c.amenity]));
+    });
+    const rec = sp.recommendation;
+    return el("div", { class: "space" },
+      el("div", { class: "row between" }, el("b", { class: "small" }, sp.name),
+        el("span", { class: "small muted" }, `${sp.in_use}/${sp.desks} desks in use · ${sp.cells_ready}/${sp.cells.length} visible`)),
+      el("div", { class: "cells" }, cells),
+      el("div", { class: "rec" },
+        rec ? el("span", {}, "Recommend ", el("b", {}, rec.feature), ` · ${rec.people} people · +${rec.est_bookings_per_week} bookings/wk · $${rec.weekly_cost}/wk`)
+            : el("span", { class: "muted" }, sp.active_trials.length ? `Trial running: ${sp.active_trials.map(a => SHORT[a]).join(", ")}` : "No recommendation yet: not enough people behind any gap"),
+        rec ? el("button", { class: "btn sm secondary", onclick: () => guard(async () => {
+          await api("POST", `/api/spaces/${sp.space_id}/rentals`, { feature_id: rec.feature_id });
+          toast(`${sp.name} started a ${rec.feature} trial`);
+          await refresh();
+        }) }, "Start trial") : null));
+  }));
+}
+
+// ---------- chart ----------
+function drawChart() {
+  const cv = $("chart"), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  if (history.length < 2) { g.fillStyle = "#6f6f6c"; g.font = "12px Poppins, sans-serif"; g.fillText("Press play to start filling the stores.", 10, 20); return; }
+  const keys = ["searches", "bookings", "device_events", "funnel_events", "preferences"];
+  const L = 44, R = 120, T = 10, B = 24;
+  const t0 = history[0].t, t1 = history[history.length - 1].t;
+  const ymax = Math.max(10, ...history.map(p => Math.max(...keys.map(k => p[k]))));
+  const X = t => L + (t - t0) / Math.max(1, t1 - t0) * (w - L - R), Y = v => h - B - v / ymax * (h - T - B);
+  g.strokeStyle = "#ececea"; g.fillStyle = "#6f6f6c"; g.font = "11px Poppins, sans-serif"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) { const v = ymax * i / 4, y = Y(v); g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); g.fillText(Math.round(v).toLocaleString(), 4, y + 4); }
+  const hrs = (t1 - t0) / 3.6e6;
+  g.fillText(`${hrs < 48 ? Math.round(hrs) + " h" : (hrs / 24).toFixed(1) + " days"} of sim time`, L, h - 6);
+  const labels = { searches: "Searches", bookings: "Bookings", device_events: "Coaster events", funnel_events: "Intake steps", preferences: "Profiles" };
+  const ends = [];
+  for (const k of keys) {
+    g.strokeStyle = STORE_COLORS[k]; g.lineWidth = 2; g.beginPath();
+    history.forEach((p, i) => { const x = X(p.t), y = Y(p[k]); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+    ends.push({ k, y: Y(history[history.length - 1][k]) });
+  }
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 13) ends[i].y = ends[i - 1].y + 13;
+  ends.forEach(e => { g.fillStyle = STORE_COLORS[e.k]; g.fillText(`${labels[e.k]} ${history[history.length - 1][e.k].toLocaleString()}`, w - R + 6, e.y + 4); });
+}
+
+// ---------- feed ----------
+function renderFeed(st) {
+  const feed = $("feed");
+  const evs = st.events.filter(e => e.kind !== "funnel_step").slice(-14);
+  for (const e of evs) {
+    const who = e.persona ? personas[e.persona].label : (e.kind === "trial_started" ? "Space" : "Seeded user");
+    const color = e.kind === "search_zero" ? ZERO : STORE_COLORS[e.store];
+    feed.prepend(el("div", {}, el("span", { class: "muted" }, hhmm(e.ts)), el("i", { style: { background: color } }),
+      el("span", {}, el("b", {}, who), " ", KIND_LABEL[e.kind] || e.kind, e.space ? ` · ${e.space}` : "",
+        e.kind.startsWith("search") && e.detail ? el("span", { class: "muted" }, ` · ${e.detail}`) : "")));
+  }
+  while (feed.children.length > 40) feed.lastChild.remove();
+}
+
+// ---------- loop ----------
+function render(st, prev) {
+  if (!buildFlow._stores) { buildFlow(st.stores); buildFlow._stores = st.stores; }
+  personas = st.personas;
+  $("clock").textContent = hhmm(st.now);
+  const d = new Date(st.now.replace(" ", "T"));
+  $("day").textContent = d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  $("evtotal").textContent = `${st.event_total.toLocaleString()} rows in the unified event log`;
+  updateFlow(st, prev);
+  renderPeople(st);
+  renderSpaces(st);
+  renderFeed(st);
+  const v = $("viol");
+  v.textContent = st.violations.length ? st.violations.join("; ") : "0 violations";
+  v.className = st.violations.length ? "viol" : "ok-badge";
+  const pt = { t: d.getTime() };
+  st.stores.forEach(s => pt[s.key] = s.count);
+  history.push(pt);
+  if (history.length > 600) history.splice(0, history.length - 600);
+  drawChart();
+}
+
+async function tick() {
+  if (busy) return; busy = true;
+  try {
+    const t = performance.now();
+    const st = await api("POST", "/api/sim/step", { minutes, population: +$("pop").value, since: lastId });
+    const prev = S; S = st; lastId = st.last_event_id;
+    render(st, prev);
+    spawnParticles(st.events, 1000);
+    return performance.now() - t;
+  } finally { busy = false; }
+}
+async function loop() {
+  while (true) {
+    if (playing) { await guard(tick); }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+async function refresh() {
+  const st = await api("GET", `/api/sim/state?since=${lastId}`);
+  const prev = S; S = st; lastId = st.last_event_id; render(st, prev);
+}
+async function reset(mode) {
+  const st = await api("POST", "/api/sim/reset", { mode });
+  history = []; lastId = st.last_event_id; $("feed").replaceChildren(); $("dots").replaceChildren();
+  S = st; render(st, null); await refreshTime();
+  toast(mode === "empty" ? "Every store emptied; synthetic users arrive over the first day" : "Synthetic users added on top of six weeks of seeded history");
+}
+
+$("pop").oninput = () => $("popv").textContent = $("pop").value;
+$("speed").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; minutes = +b.dataset.m; [...$("speed").children].forEach(x => x.classList.toggle("on", x === b)); };
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
+$("stepbtn").onclick = () => guard(tick);
+$("reset-empty").onclick = () => guard(() => reset("empty"));
+$("reset-seeded").onclick = () => guard(() => reset("seeded"));
+window.addEventListener("resize", drawChart);
+
+(async () => {
+  await topbar("/sim");
+  await guard(() => reset(param("start", "empty")));
+  if (param("autoplay", "1") === "0") { playing = false; $("play").textContent = "Play"; }
+  loop();
+})();
+</script>
+</body>
+</html>

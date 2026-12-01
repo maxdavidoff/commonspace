@@ -31,6 +31,7 @@ def demand_table(conn, space_id):
     for a in config.AMENITIES:
         wanted = [r for r in near if a in db.split(r["amenities"])]
         zero = [r for r in wanted if r["result_count"] == 0]
+        people = len({r["user_id"] for r in wanted if r["user_id"] is not None})
         demand = len(wanted) / n if n else 0.0
         supply = sum(1 for am in desk_am if a in am) / len(desks) if desks else 0.0
         rows.append({
@@ -38,6 +39,8 @@ def demand_table(conn, space_id):
             "demand_share": round(demand, 3), "supply_share": round(supply, 3),
             "gap": round(demand - supply, 3),                                   # R-INSIGHT-02
             "est_bookings_per_week": round(estimate(n / weeks, demand, supply, len(zero) / weeks), 2),
+            "people": people,
+            "suppressed": people < config.PRIVACY_MIN_PEOPLE,                    # R-PRIV-01
         })
     rows.sort(key=lambda r: -r["gap"])
     return sp, n, near, rows
@@ -75,7 +78,7 @@ def space_insights(conn, space_id):
     recs = []
     for f in conn.execute("SELECT * FROM features ORDER BY id"):
         row = by_amenity.get(f["amenity"])
-        if row is None or row["gap"] <= 0 or f["id"] in active_features:
+        if row is None or row["gap"] <= 0 or row["suppressed"] or f["id"] in active_features:
             continue
         est = row["est_bookings_per_week"]
         recs.append({
@@ -124,6 +127,7 @@ def start_rental(conn, space_id, data):
         raise ApiError(f"{feature['name']} is already on trial here")
     cur = conn.execute("INSERT INTO rentals(space_id, feature_id, started_at) VALUES (?,?,?)",
                        (sp["id"], feature["id"], clock.fmt(clock.now())))
+    db.log_event(conn, "trial_started", "rentals", None, sp["id"], feature["name"])
     return {"id": cur.lastrowid, "space_id": sp["id"], "feature_id": feature["id"],
             "feature": feature["name"], "amenity": feature["amenity"],
             "weekly_cost": feature["weekly_cost"], "started_at": clock.fmt(clock.now()),

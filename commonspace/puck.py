@@ -45,6 +45,10 @@ def led(conn, puck_id):
 def _log(conn, puck_id, kind, user_id=None, detail=None):
     conn.execute("INSERT INTO device_events(puck_id, ts, kind, user_id, detail) VALUES (?,?,?,?,?)",
                  (puck_id, clock.fmt(clock.now()), kind, user_id, detail))
+    if kind != "heartbeat":
+        p = conn.execute("SELECT desk_id FROM pucks WHERE id=?", (puck_id,)).fetchone()
+        db.log_event(conn, "coaster_" + kind, "device_events", user_id,
+                     db.space_of_desk(conn, p["desk_id"]) if p else None, detail)
 
 
 def heartbeat(conn, puck_id, data):

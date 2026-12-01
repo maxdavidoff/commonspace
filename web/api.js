@@ -70,7 +70,7 @@ async function topbar(active, extra) {
   const link = (href, label) => el("a", { href: pageHref(href), class: active === href ? "on" : "" }, label);
   document.body.prepend(el("div", { class: "topbar" },
     el("span", { class: "brand" }, "CommonSpace"),
-    el("nav", {}, link("/app", "Worker app"), link("/t/2", "Walk-in (mat QR)"), link("/floor", "Floor display"),
+    el("nav", {}, link("/sim", "Live data simulation"), link("/app", "Worker app"), link("/t/2", "Walk-in (mat QR)"), link("/floor", "Floor display"),
       link("/room", "Room display"), link("/provider", "Provider"), link("/pucks", "Coasters")),
     extra || null,
     el("div", { class: "sim" }, el("span", { class: "muted" }, "sim time"), time, adv(5), adv(15), adv(60))));

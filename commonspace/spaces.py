@@ -197,6 +197,7 @@ def hold_desk(conn, desk_id, data):
         "INSERT INTO bookings(user_id, desk_id, start_at, end_at, state, created_at, checked_in_at, kind)"
         " VALUES (?,?,?,?,'checked_in',?,?,'walkin')",
         (user["user_id"], desk_id, clock.fmt(now), clock.fmt(end), clock.fmt(now), clock.fmt(now)))
+    db.log_event(conn, "walkin_hold", "bookings", user["user_id"], sp["id"], f"desk {desk_id}")
     b = bookings.serialize(conn, db.get(conn, "bookings", cur.lastrowid))
     b["user"] = user
     b["next_step"] = f"Pick up a coaster at the {sp['pickup'].lower()} to lock in the table" + \
